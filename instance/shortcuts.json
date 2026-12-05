@@ -1,0 +1,9 @@
+{
+  "camera_key": "c",
+  "settings_key": "q",
+  "gesture_enabled": true,
+  "gesture_actions": {
+    "peace_sign": "snapshot",
+    "palm_to_fist": "close_camera"
+  }
+}

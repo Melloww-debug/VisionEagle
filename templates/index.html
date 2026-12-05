@@ -1,0 +1,1561 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090b10">
+  <title>VisionEagle Camera</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #090b10;
+      color: #f5f7fb;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --panel: rgba(17, 20, 28, .94);
+      --muted: #9da5b5;
+      --line: rgba(255, 255, 255, .1);
+      --accent: #9c8cff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      width: 100%;
+      height: 100%;
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      overflow: hidden;
+      background: #090b10;
+    }
+
+    button, select { font: inherit; }
+    button { color: inherit; }
+
+    .camera-view {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 45%, rgba(52, 59, 78, .35), transparent 55%),
+        #090b10;
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      color: #20232d;
+      --panel: rgba(247, 248, 251, .97);
+      --muted: #737b8a;
+      --line: rgba(25, 30, 43, .12);
+      --accent: #7259df;
+    }
+
+    :root[data-theme="light"] body,
+    :root[data-theme="light"] .camera-view { background-color: #e9ebf1; }
+
+    :root[data-theme="light"] .settings-nav-button:hover { color: #20232d; }
+    :root[data-theme="light"] select { background: #fff; color: #20232d; }
+    :root[data-theme="light"] .icon-button { color: #20232d; }
+    :root[data-theme="light"] .switch { background: #c8cbd3; }
+    :root[data-theme="light"] .switch[aria-checked="true"] { background: #8d7af5; }
+
+    #camera {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity .25s ease;
+    }
+
+    #camera.is-live { opacity: 1; }
+
+    .camera-shade {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(180deg, rgba(0, 0, 0, .35), transparent 24%, transparent 72%, rgba(0, 0, 0, .38));
+    }
+
+    .camera-off-indicator {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: #f3f5ff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s ease;
+    }
+
+    .camera-off-indicator svg { width: 76px; height: 76px; }
+    .camera-view.is-camera-off .camera-off-indicator { opacity: 1; }
+
+    .top-bar {
+      position: absolute;
+      z-index: 1;
+      top: max(20px, env(safe-area-inset-top));
+      left: max(20px, env(safe-area-inset-left));
+      right: max(20px, env(safe-area-inset-right));
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 16px;
+    }
+
+    .settings-button, .icon-button, .primary-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      border: 1px solid rgba(255, 255, 255, .17);
+      border-radius: 12px;
+      background: rgba(17, 20, 28, .65);
+      backdrop-filter: blur(14px);
+      cursor: pointer;
+      transition: background .18s ease, border-color .18s ease, transform .18s ease;
+    }
+
+    .settings-button {
+      width: 44px;
+      height: 44px;
+      padding: 0;
+    }
+
+    .settings-button:hover, .icon-button:hover {
+      border-color: rgba(255, 255, 255, .36);
+      background: rgba(37, 41, 54, .88);
+    }
+
+    .camera-toggle {
+      position: absolute;
+      z-index: 2;
+      bottom: max(22px, env(safe-area-inset-bottom));
+      left: max(22px, env(safe-area-inset-left));
+      display: grid;
+      width: 46px;
+      height: 46px;
+      place-items: center;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, .13);
+      border-radius: 12px;
+      background: rgba(7, 9, 14, .9);
+      color: #f5f7fb;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, .35);
+      backdrop-filter: blur(12px);
+      cursor: pointer;
+      transition: background .18s ease, border-color .18s ease, transform .18s ease;
+    }
+
+    .camera-toggle:hover { border-color: rgba(255, 255, 255, .28); background: rgba(13, 15, 22, .97); }
+    .camera-toggle.is-off { border-color: rgba(255, 132, 132, .3); color: #ff9a9a; }
+    .camera-toggle:active { transform: scale(.98); }
+    .camera-off-slash { display: none; }
+    .camera-toggle.is-off .camera-off-slash { display: block; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      clip-path: inset(50%);
+    }
+
+    button:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    .camera-message {
+      position: relative;
+      z-index: 1;
+      width: min(390px, calc(100% - 40px));
+      padding: 28px;
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      background: rgba(17, 20, 28, .78);
+      text-align: center;
+      backdrop-filter: blur(18px);
+    }
+
+    .camera-message[hidden] { display: none; }
+    .camera-message h1 { margin: 0 0 9px; font-size: 20px; }
+    .camera-message p { margin: 0 0 20px; color: var(--muted); font-size: 14px; line-height: 1.55; }
+
+    .primary-button {
+      min-height: 44px;
+      padding: 0 17px;
+      border-color: transparent;
+      background: #8d7af5;
+      color: #11101a;
+      font-weight: 700;
+      backdrop-filter: none;
+    }
+
+    .primary-button:hover { background: #a293ff; }
+    .primary-button:active, .settings-button:active, .icon-button:active { transform: scale(.98); }
+
+    .settings-layer {
+      position: fixed;
+      z-index: 5;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      padding: clamp(10px, 2.2vw, 28px);
+      background: rgba(0, 0, 0, .62);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity .2s ease, visibility .2s ease;
+    }
+
+    .settings-layer.is-open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .settings-panel {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      width: min(1100px, 100%);
+      height: min(900px, 100%);
+      min-height: 0;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, .12);
+      border-radius: 20px;
+      background: var(--panel);
+      box-shadow: 0 30px 100px rgba(0, 0, 0, .55);
+      transform: translateY(10px) scale(.99);
+      transition: transform .2s ease;
+      backdrop-filter: blur(24px);
+    }
+
+    .settings-layer.is-open .settings-panel { transform: translateY(0) scale(1); }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 78px;
+      padding: 0 26px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .panel-title-wrap h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+
+    .icon-button {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      background: rgba(255, 255, 255, .05);
+    }
+
+    .settings-body {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .settings-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+      padding: 18px 14px;
+      border-right: 1px solid var(--line);
+    }
+
+    .settings-nav-button {
+      min-height: 44px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 650;
+      text-align: left;
+      cursor: pointer;
+      transition: color .18s ease, background .18s ease;
+    }
+
+    .settings-nav-button:hover { background: rgba(255, 255, 255, .05); color: #f5f7fb; }
+    .settings-nav-button[aria-current="page"] { background: rgba(141, 122, 245, .2); color: var(--accent); }
+
+    .panel-content {
+      overflow: auto;
+      padding: clamp(20px, 4vw, 42px);
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+
+    .panel-content::-webkit-scrollbar { display: none; }
+
+    .settings-page { display: none; width: min(680px, 100%); margin: 0 auto; }
+    .settings-page.is-active { display: block; }
+    .section-heading { margin: 0 0 7px; font-size: 16px; }
+    .section-description { margin: 0 0 25px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .setting-group + .setting-group { margin-top: 22px; }
+    .setting-group-heading {
+      margin: 0 0 4px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 22px;
+      min-height: 82px;
+      padding: 17px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .setting-copy { min-width: 0; }
+    .setting-label { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 600; }
+    .setting-help { display: block; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    kbd {
+      display: inline-grid;
+      min-width: 32px;
+      min-height: 30px;
+      place-items: center;
+      padding: 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: rgba(255, 255, 255, .06);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .keybind-input {
+      width: 64px;
+      min-height: 42px;
+      padding: 0 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #20232d;
+      color: #f5f7fb;
+      font: inherit;
+      font-weight: 700;
+      text-align: center;
+      text-transform: uppercase;
+    }
+
+    .range-control {
+      display: flex;
+      width: min(240px, 48%);
+      align-items: center;
+      gap: 12px;
+    }
+
+    .range-control input { width: 100%; min-width: 0; accent-color: var(--accent); }
+    .range-control output { min-width: 38px; font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+
+    select {
+      width: min(240px, 48%);
+      min-height: 42px;
+      padding: 0 36px 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #20232d;
+      color: #f5f7fb;
+      cursor: pointer;
+    }
+
+    .switch {
+      position: relative;
+      flex: 0 0 auto;
+      width: 46px;
+      height: 26px;
+      padding: 0;
+      border: 0;
+      border-radius: 99px;
+      background: #414653;
+      cursor: pointer;
+      transition: background .18s ease;
+    }
+
+    .switch::after {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: white;
+      content: "";
+      transition: transform .18s ease;
+    }
+
+    .switch[aria-checked="true"] { background: #8d7af5; }
+    .switch[aria-checked="true"]::after { transform: translateX(20px); }
+
+    .camera-view[data-density="compact"] .top-bar { top: max(12px, env(safe-area-inset-top)); }
+    .settings-panel[data-density="compact"] .setting-row { min-height: 64px; padding: 11px 0; }
+    .settings-panel[data-density="compact"] .panel-content { padding: 22px; }
+
+    .status-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 26px;
+      padding: 15px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, .035);
+    }
+
+    .status-indicator {
+      width: 9px;
+      height: 9px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: #e7ae57;
+      box-shadow: 0 0 12px currentColor;
+    }
+
+    .status-indicator.is-live { background: #57d69a; }
+    .status-copy { min-width: 0; }
+    .status-copy strong { display: block; margin-bottom: 3px; font-size: 13px; }
+    .status-copy span { display: block; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+    @media (max-width: 560px) {
+      .top-bar { top: max(14px, env(safe-area-inset-top)); left: 14px; right: 14px; }
+      .settings-button { width: 42px; height: 42px; }
+      .camera-toggle { bottom: max(16px, env(safe-area-inset-bottom)); left: max(16px, env(safe-area-inset-left)); }
+      .settings-layer { padding: 0; }
+      .settings-panel { width: 100%; height: 100%; height: 100dvh; border: 0; border-radius: 0; }
+      .panel-header { min-height: 70px; padding: 0 18px; }
+      .settings-body { grid-template-columns: 136px minmax(0, 1fr); }
+      .settings-nav { gap: 3px; padding: 14px 9px; }
+      .settings-nav-button { min-height: 42px; padding: 0 9px; font-size: 12px; }
+      .panel-content { padding: 20px 16px; }
+      .setting-row { gap: 14px; }
+      select { width: min(175px, 48%); }
+      .range-control { width: min(175px, 48%); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="camera-view" aria-label="Live camera view">
+    <img id="camera" alt="Live AI camera feed">
+    <div class="camera-shade" aria-hidden="true"></div>
+    <div class="camera-off-indicator" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none">
+        <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h7A2.5 2.5 0 0 1 16 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 4 16.5v-9Z" stroke="currentColor" stroke-width="1.5"/>
+        <path d="m16 10 4-2v8l-4-2M3 3l18 18" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <header class="top-bar">
+      <button class="settings-button" id="open-settings" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="settings-layer">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M10.1 3.8a1.9 1.9 0 0 1 3.8 0l.2 1.1a7.5 7.5 0 0 1 1.6.9l1-.5a1.9 1.9 0 0 1 2.7 2.7l-.5 1a7.5 7.5 0 0 1 .4 1.8l1 .5a1.9 1.9 0 0 1 0 3.8l-1 .5a7.5 7.5 0 0 1-.9 1.6l.5 1a1.9 1.9 0 0 1-2.7 2.7l-1-.5a7.5 7.5 0 0 1-1.8.4l-.5 1a1.9 1.9 0 0 1-3.8 0l-.5-1a7.5 7.5 0 0 1-1.6-.9l-1 .5a1.9 1.9 0 0 1-2.7-2.7l.5-1a7.5 7.5 0 0 1-.4-1.8l-1-.5a1.9 1.9 0 0 1 0-3.8l1-.5a7.5 7.5 0 0 1 .9-1.6l-.5-1a1.9 1.9 0 0 1 2.7-2.7l1 .5a7.5 7.5 0 0 1 1.8-.4l.5-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+          <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
+    </header>
+
+    <button class="camera-toggle" id="camera-toggle" type="button" aria-label="Turn off camera" aria-pressed="true" title="Turn off camera">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 7.5A2.5 2.5 0 0 1 6.5 5h7A2.5 2.5 0 0 1 16 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 4 16.5v-9Z" stroke="currentColor" stroke-width="1.7"/>
+        <path d="m16 10 4-2v8l-4-2" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        <path class="camera-off-slash" d="M3 3 21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      <span class="visually-hidden" id="camera-toggle-label">Turn off camera</span>
+    </button>
+
+    <section class="camera-message" id="camera-message" aria-live="polite">
+      <h1 id="message-title">Starting camera…</h1>
+      <p id="message-description">Allow camera access when your browser asks, and your live view will appear here.</p>
+      <button class="primary-button" id="start-camera" type="button" hidden>Try again</button>
+    </section>
+  </main>
+
+  <div class="settings-layer" id="settings-layer">
+    <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <header class="panel-header">
+        <h2 id="settings-title">Settings</h2>
+        <button class="icon-button" id="close-settings" type="button" aria-label="Close settings">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </header>
+
+      <div class="settings-body">
+        <nav class="settings-nav" aria-label="Settings categories">
+          <button class="settings-nav-button" type="button" data-page="appearance" aria-current="page">Appearance</button>
+          <button class="settings-nav-button" type="button" data-page="camera">Camera</button>
+          <button class="settings-nav-button" type="button" data-page="ai-features">AI Features</button>
+          <button class="settings-nav-button" type="button" data-page="performance">Performance</button>
+          <button class="settings-nav-button" type="button" data-page="keybinds">Keybinds</button>
+        </nav>
+
+        <div class="panel-content">
+          <section class="settings-page is-active" data-page-content="appearance" aria-labelledby="appearance-heading">
+            <h3 class="section-heading" id="appearance-heading">Appearance</h3>
+            <p class="section-description">Adjust the look and feel of your camera view.</p>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Dark mode</span>
+                <span class="setting-help">Use a dark camera view.</span>
+              </div>
+              <button class="switch" id="dark-mode-toggle" type="button" role="switch" aria-checked="true" aria-label="Dark mode"></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label class="setting-label" for="density-select">Interface density</label>
+              </div>
+              <select id="density-select">
+                <option value="comfortable">Comfortable</option>
+                <option value="compact">Compact</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Chrome fullscreen</span>
+                <span class="setting-help">Hide browser controls and expand the camera view.</span>
+              </div>
+              <button class="primary-button" id="fullscreen-button" type="button">Enter fullscreen</button>
+            </div>
+            <p id="fullscreen-status" class="section-description" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="settings-page" data-page-content="camera" aria-labelledby="camera-settings-heading">
+            <h3 class="section-heading" id="camera-settings-heading">Camera</h3>
+            <p class="section-description">Adjust the camera feed used by the AI features.</p>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label class="setting-label" for="resolution-select">Video quality</label>
+                <span class="setting-help">Higher resolution uses more processing power.</span>
+              </div>
+              <select id="resolution-select" aria-label="Video quality">
+                <option value="480">SD · 480p</option>
+                <option value="720">HD · 720p</option>
+                <option value="1080">Full HD · 1080p</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Mirror camera</span>
+                <span class="setting-help">Flip the preview horizontally, like a mirror.</span>
+              </div>
+              <button class="switch" id="mirror-toggle" type="button" role="switch" aria-checked="false" aria-label="Mirror camera" disabled></button>
+            </div>
+            <p id="mirror-error" class="section-description" role="alert" hidden></p>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Snapshot</span>
+                <span class="setting-help">Save the current AI-processed camera frame.</span>
+              </div>
+              <button class="primary-button" id="capture-button" type="button">Capture</button>
+            </div>
+            <p id="snapshot-status" class="section-description" role="status" aria-live="polite"></p>
+
+            <div class="status-card" role="status">
+              <span class="status-indicator" id="status-indicator" aria-hidden="true"></span>
+              <div class="status-copy">
+                <strong id="status-title">Camera not connected</strong>
+                <span id="status-detail">Starting the camera feed…</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="settings-page" data-page-content="ai-features" aria-labelledby="ai-settings-heading">
+            <h3 class="section-heading" id="ai-settings-heading">AI Features</h3>
+            <p class="section-description">Choose which vision models process the live camera feed. Hand tracking is managed by gesture shortcuts.</p>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Pose detection</span>
+                <span class="setting-help">Track body pose in the camera view.</span>
+              </div>
+              <button class="switch ai-feature-toggle" data-feature="pose" type="button" role="switch" aria-checked="false" aria-label="Pose detection" disabled></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Hide landmarks</span>
+                <span class="setting-help">Hide hand and pose lines, joints, and fingertip markers. Gesture detection keeps working.</span>
+              </div>
+              <button class="switch" id="hide-landmarks-toggle" type="button" role="switch" aria-checked="false" aria-label="Hide hand and pose landmarks" disabled></button>
+            </div>
+
+            <p id="ai-feature-status" class="section-description" role="status" aria-live="polite">Loading AI feature status…</p>
+            <p id="ai-feature-error" class="section-description" role="alert" hidden></p>
+            <p id="ai-settings-status" class="section-description" role="status" aria-live="polite">Loading AI settings…</p>
+            <p id="ai-settings-error" class="section-description" role="alert" hidden></p>
+          </section>
+
+          <section class="settings-page" data-page-content="keybinds" aria-labelledby="keybinds-heading">
+            <h3 class="section-heading" id="keybinds-heading">Keybinds</h3>
+            <p class="section-description">Keyboard and hand gesture shortcuts for camera controls.</p>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Toggle camera</span>
+                <span class="setting-help">Choose a single letter key to toggle the camera feed.</span>
+              </div>
+              <input class="keybind-input" id="camera-key" type="text" maxlength="1" pattern="[A-Za-z]" autocomplete="off" aria-label="Camera toggle key" disabled>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Open or close settings</span>
+                <span class="setting-help">Choose a different single letter key to toggle the settings panel.</span>
+              </div>
+              <input class="keybind-input" id="settings-key" type="text" maxlength="1" pattern="[A-Za-z]" autocomplete="off" aria-label="Settings panel key" disabled>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <span class="setting-label">Hand gesture shortcuts</span>
+                <span class="setting-help">Enabling this automatically turns on hand detection. Choose what each detected gesture does below.</span>
+              </div>
+              <button class="switch" id="gesture-toggle" type="button" role="switch" aria-checked="false" aria-label="Hand gesture shortcuts" disabled></button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label class="setting-label" for="palm-fist-action">Open palm → fist</label>
+                <span class="setting-help">Choose an action for this palm-to-fist gesture.</span>
+              </div>
+              <select id="palm-fist-action" disabled>
+                <option value="none">Do nothing</option>
+                <option value="close_camera">Turn off camera</option>
+                <option value="snapshot">Take snapshot</option>
+                <option value="toggle_pose">Toggle pose detection</option>
+              </select>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-copy">
+                <label class="setting-label" for="peace-sign-action">Peace sign</label>
+                <span class="setting-help">Hold a peace sign briefly, then perform the selected action.</span>
+              </div>
+              <select id="peace-sign-action" disabled>
+                <option value="none">Do nothing</option>
+                <option value="close_camera">Turn off camera</option>
+                <option value="snapshot">Take snapshot</option>
+                <option value="toggle_pose">Toggle pose detection</option>
+              </select>
+            </div>
+            <p id="gesture-status" class="section-description" role="status" aria-live="polite">Gesture shortcuts are off.</p>
+            <p id="shortcut-settings-status" class="section-description" role="status" aria-live="polite">Loading saved shortcuts…</p>
+            <p id="shortcut-settings-error" class="section-description" role="alert" hidden></p>
+          </section>
+
+          <section class="settings-page" data-page-content="performance" aria-labelledby="performance-heading">
+            <h3 class="section-heading" id="performance-heading">Performance</h3>
+            <p class="section-description">Balance processing speed and steadiness for your camera.</p>
+
+            <section class="setting-group" aria-labelledby="processing-group-heading">
+              <h4 class="setting-group-heading" id="processing-group-heading">Camera processing</h4>
+
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-label" for="max-fps">Processing frame rate</label>
+                  <span class="setting-help">Limit camera processing to reduce system load.</span>
+                </div>
+                <select id="max-fps" disabled>
+                  <option value="10">10 FPS · Lower load</option>
+                  <option value="15">15 FPS · Balanced</option>
+                  <option value="30">30 FPS · Smoothest</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="setting-group" aria-labelledby="stability-group-heading">
+              <h4 class="setting-group-heading" id="stability-group-heading">Tracking stability</h4>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-label" for="smoothing-level">Landmark stabilization</label>
+                  <span class="setting-help">Smooths frame-to-frame movement; stronger smoothing adds some lag.</span>
+                </div>
+                <select id="smoothing-level" disabled>
+                  <option value="off">Off</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="strong">Strong</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="setting-group" aria-labelledby="stream-group-heading">
+              <h4 class="setting-group-heading" id="stream-group-heading">Stream</h4>
+              <div class="setting-row">
+                <div class="setting-copy">
+                  <label class="setting-label" for="jpeg-quality">Camera stream quality</label>
+                  <span class="setting-help">Lower quality uses less bandwidth and encoding time.</span>
+                </div>
+                <select id="jpeg-quality" disabled>
+                  <option value="50">50 · Lowest bandwidth</option>
+                  <option value="65">65</option>
+                  <option value="75">75 · Balanced</option>
+                  <option value="85">85 · High</option>
+                  <option value="95">95 · Highest quality</option>
+                </select>
+              </div>
+            </section>
+            <p id="performance-status" class="section-description" role="status" aria-live="polite">Loading performance settings…</p>
+            <p id="performance-error" class="section-description" role="alert" hidden></p>
+          </section>
+
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const cameraFeed = document.getElementById("camera");
+      const message = document.getElementById("camera-message");
+      const cameraView = document.querySelector(".camera-view");
+      const messageTitle = document.getElementById("message-title");
+      const messageDescription = document.getElementById("message-description");
+      const retryButton = document.getElementById("start-camera");
+      const cameraToggle = document.getElementById("camera-toggle");
+      const cameraToggleLabel = document.getElementById("camera-toggle-label");
+      const settingsLayer = document.getElementById("settings-layer");
+      const openSettingsButton = document.getElementById("open-settings");
+      const closeSettingsButton = document.getElementById("close-settings");
+      const resolutionSelect = document.getElementById("resolution-select");
+      const mirrorToggle = document.getElementById("mirror-toggle");
+      const settingsPanel = document.querySelector(".settings-panel");
+      const settingsNavButtons = document.querySelectorAll(".settings-nav-button");
+      const aiFeatureToggles = document.querySelectorAll(".ai-feature-toggle");
+      const aiFeatureStatus = document.getElementById("ai-feature-status");
+      const aiFeatureError = document.getElementById("ai-feature-error");
+      const aiSettingsStatus = document.getElementById("ai-settings-status");
+      const aiSettingsError = document.getElementById("ai-settings-error");
+      const gestureToggle = document.getElementById("gesture-toggle");
+      const cameraKeyInput = document.getElementById("camera-key");
+      const settingsKeyInput = document.getElementById("settings-key");
+      const palmFistActionSelect = document.getElementById("palm-fist-action");
+      const peaceSignActionSelect = document.getElementById("peace-sign-action");
+      const shortcutSettingsStatus = document.getElementById("shortcut-settings-status");
+      const shortcutSettingsError = document.getElementById("shortcut-settings-error");
+      const hideLandmarksToggle = document.getElementById("hide-landmarks-toggle");
+      const gestureStatus = document.getElementById("gesture-status");
+      const mirrorError = document.getElementById("mirror-error");
+      const smoothingLevelSelect = document.getElementById("smoothing-level");
+      const maxFpsSelect = document.getElementById("max-fps");
+      const jpegQualitySelect = document.getElementById("jpeg-quality");
+      const performanceStatus = document.getElementById("performance-status");
+      const performanceError = document.getElementById("performance-error");
+      const fullscreenButton = document.getElementById("fullscreen-button");
+      const fullscreenStatus = document.getElementById("fullscreen-status");
+      const captureButton = document.getElementById("capture-button");
+      const snapshotStatus = document.getElementById("snapshot-status");
+      const darkModeToggle = document.getElementById("dark-mode-toggle");
+      const densitySelect = document.getElementById("density-select");
+      const statusIndicator = document.getElementById("status-indicator");
+      const statusTitle = document.getElementById("status-title");
+      const statusDetail = document.getElementById("status-detail");
+      let cameraOn = false;
+      let mirrorEnabled = false;
+      let gestureEnabled = false;
+      let handTrackingEnabled = false;
+      let requestNumber = 0;
+      let lastFocusedElement = null;
+      let appliedPerformanceSettings = null;
+      let appliedAiSettings = null;
+      let appliedShortcutSettings = null;
+      let cameraShortcutKey = "c";
+      let settingsShortcutKey = "q";
+      let gesturePollTimer = null;
+      let gesturePollInFlight = false;
+      let gestureEventsInitialized = false;
+      let lastGestureEventId = 0;
+
+      function setStatus(title, detail, isLive) {
+        statusTitle.textContent = title;
+        statusDetail.textContent = detail;
+        statusIndicator.classList.toggle("is-live", isLive);
+      }
+
+      function setCameraToggle(isOn) {
+        const label = isOn ? "Turn off camera" : "Turn on camera";
+        cameraToggle.classList.toggle("is-off", !isOn);
+        cameraToggle.setAttribute("aria-label", label);
+        cameraToggle.setAttribute("title", label);
+        cameraToggle.setAttribute("aria-pressed", String(isOn));
+        cameraToggleLabel.textContent = label;
+      }
+
+      function showCameraError(error) {
+        const messages = {
+          NotFoundError: ["No camera found", "Connect a camera to this device, then try again."],
+          NotReadableError: ["Camera is unavailable", "Another app may be using the camera. Close it and try again."]
+        };
+        const details = messages[error && error.name] || ["Unable to start camera", "Check your camera connection and make sure the AI server is running."];
+        requestNumber += 1;
+        cameraOn = false;
+        stopGesturePolling();
+        cameraFeed.onload = null;
+        cameraFeed.onerror = null;
+        cameraFeed.removeAttribute("src");
+        cameraFeed.classList.remove("is-live");
+        cameraView.classList.remove("is-camera-off");
+        messageTitle.textContent = details[0];
+        messageDescription.textContent = details[1];
+        retryButton.hidden = false;
+        message.hidden = false;
+        setCameraToggle(false);
+        setStatus(details[0], details[1], false);
+        updateGestureStatus();
+      }
+
+      function startCamera() {
+        const thisRequest = ++requestNumber;
+        cameraOn = true;
+        syncGesturePolling();
+        cameraView.classList.remove("is-camera-off");
+        messageTitle.textContent = "Starting camera…";
+        messageDescription.textContent = "Connecting to the AI camera feed…";
+        retryButton.hidden = true;
+        message.hidden = false;
+        cameraFeed.classList.remove("is-live");
+        setCameraToggle(true);
+        setStatus("Connecting camera", "Starting the AI camera feed…", false);
+
+        const height = Number(resolutionSelect.value) || 720;
+        cameraFeed.onload = function () {
+          if (thisRequest !== requestNumber) return;
+          cameraFeed.classList.add("is-live");
+          message.hidden = true;
+          setStatus("AI camera connected", height + "p · AI processing active", true);
+        };
+        cameraFeed.onerror = function () {
+          if (thisRequest === requestNumber) showCameraError({ name: "NotReadableError" });
+        };
+        cameraFeed.src = "/video_feed?height=" + height + "&request=" + Date.now();
+      }
+
+      function stopCamera() {
+        requestNumber += 1;
+        cameraOn = false;
+        stopGesturePolling();
+        cameraFeed.onload = null;
+        cameraFeed.onerror = null;
+        cameraFeed.removeAttribute("src");
+        cameraFeed.classList.remove("is-live");
+        cameraView.classList.add("is-camera-off");
+        retryButton.hidden = true;
+        message.hidden = true;
+        setCameraToggle(false);
+        setStatus("Camera off", "The AI camera feed is stopped.", false);
+        updateGestureStatus();
+      }
+
+      function showAiFeatureError(text) {
+        aiFeatureError.textContent = text;
+        aiFeatureError.hidden = false;
+      }
+
+      async function loadAiFeatures() {
+        aiFeatureStatus.textContent = "Connecting to AI controls…";
+        aiFeatureError.hidden = true;
+        aiFeatureToggles.forEach(function (toggle) { toggle.disabled = true; });
+        try {
+          const response = await fetch("/status", { cache: "no-store" });
+          const features = await response.json();
+          if (!response.ok) {
+            throw new Error(features.error || "Server returned " + response.status);
+          }
+
+          aiFeatureToggles.forEach(function (toggle) {
+            const feature = toggle.dataset.feature;
+            if (typeof features[feature] !== "boolean") {
+              throw new Error("The server did not return a valid status for " + feature + ".");
+            }
+            toggle.setAttribute("aria-checked", String(features[feature]));
+            toggle.disabled = false;
+          });
+          handTrackingEnabled = features.hands;
+          syncGesturePolling();
+          aiFeatureStatus.textContent = "AI controls connected to the camera.";
+        } catch (error) {
+          showAiFeatureError("Could not load AI settings: " + error.message);
+          aiFeatureStatus.textContent = "AI controls are unavailable.";
+        }
+      }
+
+      async function updateAiFeature(toggle) {
+        const feature = toggle.dataset.feature;
+        const enabled = toggle.getAttribute("aria-checked") !== "true";
+        toggle.disabled = true;
+        aiFeatureError.hidden = true;
+        try {
+          const response = await fetch("/toggle/" + encodeURIComponent(feature), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: enabled })
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (result.feature !== feature || result.enabled !== enabled) {
+            throw new Error("The server returned an unexpected feature status.");
+          }
+          toggle.setAttribute("aria-checked", String(result.enabled));
+          if (feature === "hands") {
+            handTrackingEnabled = result.enabled;
+            syncGesturePolling();
+          }
+          aiFeatureStatus.textContent = featureLabel(feature) + (enabled ? " enabled." : " disabled.");
+        } catch (error) {
+          showAiFeatureError("Could not update " + featureLabel(feature) + ": " + error.message);
+        } finally {
+          toggle.disabled = false;
+        }
+      }
+
+      function featureLabel(feature) {
+        const labels = {
+          hands: "Hand tracking",
+          pose: "Pose detection"
+        };
+        return labels[feature] || feature;
+      }
+
+      function updateGestureStatus() {
+        if (!gestureEnabled) {
+          gestureStatus.textContent = "Gesture shortcuts are off.";
+        } else if (!handTrackingEnabled) {
+          gestureStatus.textContent = "Hand gesture detection is unavailable.";
+        } else if (!cameraOn) {
+          gestureStatus.textContent = "Turn on the camera to use gesture shortcuts.";
+        } else {
+          gestureStatus.textContent = "Gesture shortcuts are ready.";
+        }
+      }
+
+      function syncGesturePolling() {
+        if (cameraOn && gestureEnabled && handTrackingEnabled) {
+          startGesturePolling();
+        } else {
+          stopGesturePolling();
+        }
+        updateGestureStatus();
+      }
+
+      function startGesturePolling() {
+        if (gesturePollTimer) return;
+        gesturePollTimer = window.setInterval(pollGestureEvents, 350);
+        pollGestureEvents();
+      }
+
+      function stopGesturePolling() {
+        if (gesturePollTimer) window.clearInterval(gesturePollTimer);
+        gesturePollTimer = null;
+      }
+
+      async function pollGestureEvents() {
+        if (!cameraOn || !gestureEnabled || !handTrackingEnabled || gesturePollInFlight) return;
+        gesturePollInFlight = true;
+        try {
+          const path = gestureEventsInitialized
+            ? "/gesture-events?after=" + lastGestureEventId
+            : "/gesture-events";
+          const response = await fetch(path, { cache: "no-store" });
+          const event = await response.json();
+          if (!response.ok) {
+            throw new Error(event.error || "Server returned " + response.status);
+          }
+          if (!Number.isInteger(event.id) ||
+              (event.action !== null &&
+                !["snapshot", "close_camera", "toggle_pose"].includes(event.action))) {
+            throw new Error("The server returned an invalid gesture event.");
+          }
+          if (!cameraOn || !gestureEnabled || !handTrackingEnabled) return;
+          if (!gestureEventsInitialized) {
+            lastGestureEventId = event.id;
+            gestureEventsInitialized = true;
+            return;
+          }
+          if (event.id <= lastGestureEventId || !event.action) return;
+
+          lastGestureEventId = event.id;
+          if (event.action === "snapshot") {
+            gestureStatus.textContent = "Palm sequence detected. Capturing snapshot…";
+            const saved = await captureSnapshot();
+            gestureStatus.textContent = saved ? "Gesture snapshot saved." : "Gesture snapshot could not be saved.";
+          } else if (event.action === "close_camera") {
+            stopCamera();
+            gestureStatus.textContent = "Camera turned off by gesture shortcut.";
+          } else if (event.action === "toggle_pose") {
+            await toggleAiFeatureFromGesture("pose");
+            gestureStatus.textContent = featureLabel("pose") + " toggled by gesture.";
+          }
+        } catch (error) {
+          gestureStatus.textContent = "Gesture shortcut connection error: " + error.message;
+        } finally {
+          gesturePollInFlight = false;
+        }
+      }
+
+      async function toggleAiFeatureFromGesture(feature) {
+        const toggle = Array.from(aiFeatureToggles).find(function (item) {
+          return item.dataset.feature === feature;
+        });
+        if (!toggle) {
+          throw new Error("No AI control exists for " + featureLabel(feature) + ".");
+        }
+
+        const enabled = toggle.getAttribute("aria-checked") !== "true";
+        toggle.disabled = true;
+        try {
+          const response = await fetch("/toggle/" + encodeURIComponent(feature), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: enabled })
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (result.feature !== feature || result.enabled !== enabled) {
+            throw new Error("The server returned an unexpected feature status.");
+          }
+          toggle.setAttribute("aria-checked", String(result.enabled));
+          aiFeatureStatus.textContent = featureLabel(feature) + (enabled ? " enabled." : " disabled.");
+        } finally {
+          toggle.disabled = false;
+        }
+      }
+
+      const gestureActionNames = ["none", "snapshot", "close_camera", "toggle_pose"];
+
+      function isValidShortcutResponse(settings) {
+        return typeof settings.camera_key === "string" &&
+          /^[a-z]$/i.test(settings.camera_key) &&
+          typeof settings.settings_key === "string" &&
+          /^[a-z]$/i.test(settings.settings_key) &&
+          settings.camera_key.toLowerCase() !== settings.settings_key.toLowerCase() &&
+          settings.gesture_actions &&
+          gestureActionNames.includes(settings.gesture_actions.palm_to_fist) &&
+          gestureActionNames.includes(settings.gesture_actions.peace_sign);
+      }
+
+      async function loadShortcutSettings() {
+        cameraKeyInput.disabled = true;
+        settingsKeyInput.disabled = true;
+        palmFistActionSelect.disabled = true;
+        peaceSignActionSelect.disabled = true;
+        shortcutSettingsError.hidden = true;
+        shortcutSettingsStatus.textContent = "Loading saved shortcuts…";
+        try {
+          const response = await fetch("/settings/shortcuts", { cache: "no-store" });
+          const settings = await response.json();
+          if (!response.ok) {
+            throw new Error(settings.error || "Server returned " + response.status);
+          }
+          if (!isValidShortcutResponse(settings)) {
+            throw new Error("The server returned invalid shortcut settings.");
+          }
+
+          appliedShortcutSettings = {
+            camera_key: settings.camera_key.toLowerCase(),
+            settings_key: settings.settings_key.toLowerCase(),
+            gesture_actions: {
+              palm_to_fist: settings.gesture_actions.palm_to_fist,
+              peace_sign: settings.gesture_actions.peace_sign
+            }
+          };
+          cameraShortcutKey = appliedShortcutSettings.camera_key;
+          settingsShortcutKey = appliedShortcutSettings.settings_key;
+          cameraKeyInput.value = cameraShortcutKey.toUpperCase();
+          settingsKeyInput.value = settingsShortcutKey.toUpperCase();
+          palmFistActionSelect.value = settings.gesture_actions.palm_to_fist;
+          peaceSignActionSelect.value = settings.gesture_actions.peace_sign;
+          cameraKeyInput.disabled = false;
+          settingsKeyInput.disabled = false;
+          palmFistActionSelect.disabled = false;
+          peaceSignActionSelect.disabled = false;
+          shortcutSettingsStatus.textContent = "Shortcuts save automatically.";
+        } catch (error) {
+          shortcutSettingsError.textContent = "Could not load shortcuts: " + error.message;
+          shortcutSettingsError.hidden = false;
+          shortcutSettingsStatus.textContent = "Shortcut settings are unavailable.";
+        }
+      }
+
+      async function saveShortcutSettings() {
+        if (!appliedShortcutSettings) return;
+        const settings = {
+          camera_key: cameraKeyInput.value.trim().toLowerCase(),
+          settings_key: settingsKeyInput.value.trim().toLowerCase(),
+          gesture_actions: {
+            palm_to_fist: palmFistActionSelect.value,
+            peace_sign: peaceSignActionSelect.value
+          }
+        };
+        cameraKeyInput.disabled = true;
+        settingsKeyInput.disabled = true;
+        palmFistActionSelect.disabled = true;
+        peaceSignActionSelect.disabled = true;
+        shortcutSettingsError.hidden = true;
+        shortcutSettingsStatus.textContent = "Saving shortcuts…";
+        try {
+          const response = await fetch("/settings/shortcuts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(settings)
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (!isValidShortcutResponse(result) ||
+              result.camera_key !== settings.camera_key ||
+              result.settings_key !== settings.settings_key ||
+              result.gesture_actions.palm_to_fist !== settings.gesture_actions.palm_to_fist ||
+              result.gesture_actions.peace_sign !== settings.gesture_actions.peace_sign) {
+            throw new Error("The server returned unexpected shortcut settings.");
+          }
+          appliedShortcutSettings = settings;
+          cameraShortcutKey = settings.camera_key;
+          settingsShortcutKey = settings.settings_key;
+          cameraKeyInput.value = cameraShortcutKey.toUpperCase();
+          settingsKeyInput.value = settingsShortcutKey.toUpperCase();
+          shortcutSettingsStatus.textContent = "Shortcuts saved.";
+        } catch (error) {
+          cameraKeyInput.value = appliedShortcutSettings.camera_key.toUpperCase();
+          settingsKeyInput.value = appliedShortcutSettings.settings_key.toUpperCase();
+          palmFistActionSelect.value = appliedShortcutSettings.gesture_actions.palm_to_fist;
+          peaceSignActionSelect.value = appliedShortcutSettings.gesture_actions.peace_sign;
+          shortcutSettingsError.textContent = "Could not save shortcuts: " + error.message;
+          shortcutSettingsError.hidden = false;
+          shortcutSettingsStatus.textContent = "Shortcut settings were not changed.";
+        } finally {
+          cameraKeyInput.disabled = false;
+          settingsKeyInput.disabled = false;
+          palmFistActionSelect.disabled = false;
+          peaceSignActionSelect.disabled = false;
+        }
+      }
+
+      async function loadAiSettings() {
+        hideLandmarksToggle.disabled = true;
+        gestureToggle.disabled = true;
+        aiSettingsError.hidden = true;
+        aiSettingsStatus.textContent = "Connecting to AI settings…";
+        try {
+          const response = await fetch("/settings/ai", { cache: "no-store" });
+          const settings = await response.json();
+          if (!response.ok) {
+            throw new Error(settings.error || "Server returned " + response.status);
+          }
+          if (typeof settings.hide_landmarks !== "boolean" ||
+              typeof settings.gesture_enabled !== "boolean") {
+            throw new Error("The server returned invalid AI settings.");
+          }
+
+          appliedAiSettings = {
+            hide_landmarks: settings.hide_landmarks,
+            gesture_enabled: settings.gesture_enabled
+          };
+          gestureEnabled = settings.gesture_enabled;
+          handTrackingEnabled = settings.gesture_enabled;
+          hideLandmarksToggle.setAttribute("aria-checked", String(settings.hide_landmarks));
+          gestureToggle.setAttribute("aria-checked", String(settings.gesture_enabled));
+          hideLandmarksToggle.disabled = false;
+          gestureToggle.disabled = false;
+          aiSettingsStatus.textContent = "AI settings connected.";
+          syncGesturePolling();
+        } catch (error) {
+          aiSettingsError.textContent = "Could not load detection settings: " + error.message;
+          aiSettingsError.hidden = false;
+          aiSettingsStatus.textContent = "AI settings are unavailable.";
+        }
+      }
+
+      async function saveAiSettings() {
+        if (!appliedAiSettings) return;
+        const settings = {
+          hide_landmarks: hideLandmarksToggle.getAttribute("aria-checked") === "true",
+          gesture_enabled: gestureToggle.getAttribute("aria-checked") === "true"
+        };
+        hideLandmarksToggle.disabled = true;
+        gestureToggle.disabled = true;
+        aiSettingsError.hidden = true;
+        try {
+          const response = await fetch("/settings/ai", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(settings)
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (result.hide_landmarks !== settings.hide_landmarks ||
+              result.gesture_enabled !== settings.gesture_enabled) {
+            throw new Error("The server returned unexpected AI settings.");
+          }
+          appliedAiSettings = settings;
+          gestureEnabled = settings.gesture_enabled;
+          handTrackingEnabled = settings.gesture_enabled;
+          aiSettingsStatus.textContent = "AI settings applied.";
+          syncGesturePolling();
+        } catch (error) {
+          hideLandmarksToggle.setAttribute("aria-checked", String(appliedAiSettings.hide_landmarks));
+          gestureToggle.setAttribute("aria-checked", String(appliedAiSettings.gesture_enabled));
+          gestureEnabled = appliedAiSettings.gesture_enabled;
+          handTrackingEnabled = appliedAiSettings.gesture_enabled;
+          syncGesturePolling();
+          aiSettingsError.textContent = "Could not save AI settings: " + error.message;
+          aiSettingsError.hidden = false;
+          aiSettingsStatus.textContent = "AI settings were not changed.";
+        } finally {
+          hideLandmarksToggle.disabled = false;
+          gestureToggle.disabled = false;
+        }
+      }
+
+      async function loadCameraSettings() {
+        mirrorToggle.disabled = true;
+        mirrorError.hidden = true;
+        try {
+          const response = await fetch("/settings/camera", { cache: "no-store" });
+          const settings = await response.json();
+          if (!response.ok) {
+            throw new Error(settings.error || "Server returned " + response.status);
+          }
+          if (typeof settings.mirror !== "boolean") {
+            throw new Error("The server returned an invalid mirror setting.");
+          }
+          mirrorEnabled = settings.mirror;
+          mirrorToggle.setAttribute("aria-checked", String(mirrorEnabled));
+          mirrorToggle.disabled = false;
+        } catch (error) {
+          mirrorError.textContent = "Could not load camera settings: " + error.message;
+          mirrorError.hidden = false;
+        }
+      }
+
+      async function updateMirrorSetting() {
+        const enabled = !mirrorEnabled;
+        mirrorToggle.disabled = true;
+        mirrorError.hidden = true;
+        try {
+          const response = await fetch("/settings/camera", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mirror: enabled })
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (result.mirror !== enabled) {
+            throw new Error("The server returned an unexpected mirror setting.");
+          }
+          mirrorEnabled = result.mirror;
+          mirrorToggle.setAttribute("aria-checked", String(mirrorEnabled));
+        } catch (error) {
+          mirrorError.textContent = "Could not update mirror setting: " + error.message;
+          mirrorError.hidden = false;
+        } finally {
+          mirrorToggle.disabled = false;
+        }
+      }
+
+      async function loadPerformanceSettings() {
+        smoothingLevelSelect.disabled = true;
+        maxFpsSelect.disabled = true;
+        jpegQualitySelect.disabled = true;
+        performanceError.hidden = true;
+        performanceStatus.textContent = "Connecting to performance settings…";
+        try {
+          const response = await fetch("/settings/performance", { cache: "no-store" });
+          const settings = await response.json();
+          if (!response.ok) {
+            throw new Error(settings.error || "Server returned " + response.status);
+          }
+          if (!["off", "balanced", "strong"].includes(settings.smoothing) ||
+              ![10, 15, 30].includes(settings.max_fps) ||
+              ![50, 65, 75, 85, 95].includes(settings.jpeg_quality)) {
+            throw new Error("The server returned invalid performance settings.");
+          }
+
+          appliedPerformanceSettings = {
+            smoothing: settings.smoothing,
+            max_fps: settings.max_fps,
+            jpeg_quality: settings.jpeg_quality
+          };
+          smoothingLevelSelect.value = settings.smoothing;
+          maxFpsSelect.value = String(settings.max_fps);
+          jpegQualitySelect.value = String(settings.jpeg_quality);
+          smoothingLevelSelect.disabled = false;
+          maxFpsSelect.disabled = false;
+          jpegQualitySelect.disabled = false;
+          performanceStatus.textContent = "Performance settings connected.";
+        } catch (error) {
+          performanceError.textContent = "Could not load performance settings: " + error.message;
+          performanceError.hidden = false;
+          performanceStatus.textContent = "Performance settings are unavailable.";
+        }
+      }
+
+      async function savePerformanceSettings() {
+        if (!appliedPerformanceSettings) return;
+        const settings = {
+          smoothing: smoothingLevelSelect.value,
+          max_fps: Number(maxFpsSelect.value),
+          jpeg_quality: Number(jpegQualitySelect.value)
+        };
+        smoothingLevelSelect.disabled = true;
+        maxFpsSelect.disabled = true;
+        jpegQualitySelect.disabled = true;
+        performanceError.hidden = true;
+        try {
+          const response = await fetch("/settings/performance", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(settings)
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            throw new Error(result.error || "Server returned " + response.status);
+          }
+          if (result.smoothing !== settings.smoothing ||
+              result.max_fps !== settings.max_fps ||
+              result.jpeg_quality !== settings.jpeg_quality) {
+            throw new Error("The server returned unexpected performance settings.");
+          }
+          appliedPerformanceSettings = settings;
+          performanceStatus.textContent = "Performance settings applied.";
+        } catch (error) {
+          smoothingLevelSelect.value = appliedPerformanceSettings.smoothing;
+          maxFpsSelect.value = String(appliedPerformanceSettings.max_fps);
+          jpegQualitySelect.value = String(appliedPerformanceSettings.jpeg_quality);
+          performanceError.textContent = "Could not save performance settings: " + error.message;
+          performanceError.hidden = false;
+          performanceStatus.textContent = "Performance settings were not changed.";
+        } finally {
+          smoothingLevelSelect.disabled = false;
+          maxFpsSelect.disabled = false;
+          jpegQualitySelect.disabled = false;
+        }
+      }
+
+      function syncFullscreenState() {
+        const isFullscreen = Boolean(document.fullscreenElement);
+        fullscreenButton.textContent = isFullscreen ? "Exit fullscreen" : "Enter fullscreen";
+        fullscreenButton.setAttribute("aria-pressed", String(isFullscreen));
+        fullscreenStatus.textContent = isFullscreen ? "Fullscreen is active." : "";
+      }
+
+      async function toggleFullscreen() {
+        fullscreenButton.disabled = true;
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else if (document.documentElement.requestFullscreen) {
+            await document.documentElement.requestFullscreen();
+          } else {
+            throw new Error("Fullscreen is not supported by this browser.");
+          }
+        } catch (error) {
+          fullscreenStatus.textContent = "Could not change fullscreen: " + error.message;
+        } finally {
+          fullscreenButton.disabled = false;
+          fullscreenButton.textContent = document.fullscreenElement ? "Exit fullscreen" : "Enter fullscreen";
+        }
+      }
+
+      async function captureSnapshot() {
+        if (!cameraOn || !cameraFeed.classList.contains("is-live") || !cameraFeed.naturalWidth) {
+          snapshotStatus.textContent = "Turn on the camera and wait for the live feed before capturing.";
+          return false;
+        }
+
+        captureButton.disabled = true;
+        snapshotStatus.textContent = "Saving snapshot…";
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = cameraFeed.naturalWidth;
+          canvas.height = cameraFeed.naturalHeight;
+          canvas.getContext("2d").drawImage(cameraFeed, 0, 0);
+          const blob = await new Promise(function (resolve, reject) {
+            canvas.toBlob(function (image) {
+              if (image) resolve(image);
+              else reject(new Error("The browser could not create the snapshot."));
+            }, "image/jpeg", 0.92);
+          });
+          const url = URL.createObjectURL(blob);
+          const download = document.createElement("a");
+          download.href = url;
+          download.download = "VisionEagle-" + new Date().toISOString().replace(/[:.]/g, "-") + ".jpg";
+          document.body.appendChild(download);
+          download.click();
+          download.remove();
+          window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+          snapshotStatus.textContent = "Snapshot saved.";
+          return true;
+        } catch (error) {
+          snapshotStatus.textContent = "Could not save snapshot: " + error.message;
+          return false;
+        } finally {
+          captureButton.disabled = false;
+        }
+      }
+
+      function openSettings() {
+        lastFocusedElement = document.activeElement;
+        settingsLayer.classList.add("is-open");
+        openSettingsButton.setAttribute("aria-expanded", "true");
+        closeSettingsButton.focus();
+        loadAiFeatures();
+        loadAiSettings();
+        loadPerformanceSettings();
+        loadCameraSettings();
+      }
+
+      function closeSettings() {
+        settingsLayer.classList.remove("is-open");
+        openSettingsButton.setAttribute("aria-expanded", "false");
+        if (lastFocusedElement && lastFocusedElement.focus) lastFocusedElement.focus();
+      }
+
+      openSettingsButton.addEventListener("click", openSettings);
+      closeSettingsButton.addEventListener("click", closeSettings);
+      retryButton.addEventListener("click", startCamera);
+      cameraToggle.addEventListener("click", function () {
+        if (cameraOn) stopCamera();
+        else startCamera();
+      });
+      settingsLayer.addEventListener("click", function (event) {
+        if (event.target === settingsLayer) closeSettings();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        const target = event.target;
+        const isTextEntry = target instanceof HTMLElement &&
+          (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+        if (!event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey &&
+            !event.isComposing && !isTextEntry) {
+          const key = event.key.toLowerCase();
+          if (key === cameraShortcutKey) {
+            event.preventDefault();
+            if (cameraOn) stopCamera();
+            else startCamera();
+          } else if (key === settingsShortcutKey) {
+            event.preventDefault();
+            if (settingsLayer.classList.contains("is-open")) closeSettings();
+            else openSettings();
+          }
+        }
+
+        if (event.key === "Escape" && settingsLayer.classList.contains("is-open")) closeSettings();
+        if (event.key === "Tab" && settingsLayer.classList.contains("is-open")) {
+          const focusable = settingsLayer.querySelectorAll("button:not(:disabled), select:not(:disabled)");
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
+      });
+
+      resolutionSelect.addEventListener("change", function () {
+        if (cameraOn) startCamera();
+      });
+
+      mirrorToggle.addEventListener("click", function () {
+        updateMirrorSetting();
+      });
+      fullscreenButton.addEventListener("click", toggleFullscreen);
+      document.addEventListener("fullscreenchange", syncFullscreenState);
+      captureButton.addEventListener("click", captureSnapshot);
+
+      settingsNavButtons.forEach(function (button) {
+        button.addEventListener("click", function () {
+          const pageName = button.dataset.page;
+          settingsNavButtons.forEach(function (navButton) {
+            navButton.removeAttribute("aria-current");
+          });
+          button.setAttribute("aria-current", "page");
+          document.querySelectorAll(".settings-page").forEach(function (page) {
+            page.classList.toggle("is-active", page.dataset.pageContent === pageName);
+          });
+        });
+      });
+
+      darkModeToggle.addEventListener("click", function () {
+        const enabled = darkModeToggle.getAttribute("aria-checked") !== "true";
+        darkModeToggle.setAttribute("aria-checked", String(enabled));
+        document.documentElement.dataset.theme = enabled ? "dark" : "light";
+      });
+
+      aiFeatureToggles.forEach(function (toggle) {
+        toggle.addEventListener("click", function () { updateAiFeature(toggle); });
+      });
+      hideLandmarksToggle.addEventListener("click", function () {
+        hideLandmarksToggle.setAttribute(
+          "aria-checked",
+          String(hideLandmarksToggle.getAttribute("aria-checked") !== "true")
+        );
+        saveAiSettings();
+      });
+      gestureToggle.addEventListener("click", function () {
+        gestureToggle.setAttribute(
+          "aria-checked",
+          String(gestureToggle.getAttribute("aria-checked") !== "true")
+        );
+        saveAiSettings();
+      });
+      cameraKeyInput.addEventListener("change", saveShortcutSettings);
+      settingsKeyInput.addEventListener("change", saveShortcutSettings);
+      palmFistActionSelect.addEventListener("change", saveShortcutSettings);
+      peaceSignActionSelect.addEventListener("change", saveShortcutSettings);
+
+      densitySelect.addEventListener("change", function () {
+        cameraView.dataset.density = densitySelect.value;
+        settingsPanel.dataset.density = densitySelect.value;
+      });
+
+      smoothingLevelSelect.addEventListener("change", savePerformanceSettings);
+      maxFpsSelect.addEventListener("change", savePerformanceSettings);
+      jpegQualitySelect.addEventListener("change", savePerformanceSettings);
+
+      loadAiFeatures();
+      loadAiSettings();
+      loadShortcutSettings();
+      loadPerformanceSettings();
+      loadCameraSettings();
+      syncFullscreenState();
+      startCamera();
+    }());
+  </script>
+</body>
+</html>
